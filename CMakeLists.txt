@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.16)
+project(SocketChat LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+add_compile_options(-Wall -Wextra -Wpedantic)
+option(BUILD_GUI "Build the Qt client" ON)
+option(BUILD_SERVER "Build the Linux TCP server" ON)
+
+add_library(protocol src/Protocol.cpp)
+target_include_directories(protocol PUBLIC headers)
+
+if(BUILD_SERVER)
+    find_package(Threads REQUIRED)
+    find_package(OpenSSL REQUIRED)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
+    add_executable(chat-server src/server.cpp src/Room.cpp src/Accounts.cpp)
+    target_link_libraries(chat-server PRIVATE protocol Threads::Threads OpenSSL::SSL PkgConfig::SODIUM)
+endif()
+
+if(BUILD_GUI)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
+    add_executable(SocketChat src/client.cpp src/ChatWindow.cpp src/Connection.cpp headers/Connection.hpp)
+    set_target_properties(SocketChat PROPERTIES AUTOMOC ON)
+    target_link_libraries(SocketChat PRIVATE protocol Qt6::Widgets Qt6::Network)
+endif()
+
+include(CTest)
+if(BUILD_TESTING AND BUILD_SERVER)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME chat COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/chat.py
+                 $<TARGET_FILE:chat-server> ${CMAKE_CURRENT_SOURCE_DIR}/certificate.sh)
+        set_tests_properties(chat PROPERTIES TIMEOUT 45)
+    endif()
+endif()
